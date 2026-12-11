@@ -53,6 +53,11 @@ pub const flag_wxplus = "wx+"
 pub type FileOption {
   ReadFileOption(encoding: String, flag: String)
   WriteFileOption(mode: Int, flag: String)
+  WriteFileOctalOption(octal_mode: String, flag: String)
+}
+
+pub type FileWriteResult {
+  FileWriteResult(bytes_written: Int, buffer: Buffer)
 }
 
 pub type FileReadResult {
@@ -124,14 +129,30 @@ pub fn lstat(path: String) -> Promise(Result(Stats, Nil))
 @external(javascript, "../fs_ffi.mjs", "mkdir_sync")
 pub fn mkdir_sync(path: String, mode: Int) -> Nil
 
+@external(javascript, "../fs_ffi.mjs", "mkdir_sync")
+pub fn mkdir_sync_octal(path: String, mode: String) -> Nil
+
 @external(javascript, "../fs_ffi.mjs", "mkdir_async")
 pub fn mkdir(path: String, mode: Int) -> Promise(Nil)
+
+@external(javascript, "../fs_ffi.mjs", "mkdir_async")
+pub fn mkdir_octal(path: String, mode: String) -> Promise(Nil)
 
 @external(javascript, "../fs_ffi.mjs", "open_sync")
 pub fn open_sync(path: String, flags: String, mode: Int) -> Int
 
+@external(javascript, "../fs_ffi.mjs", "open_sync")
+pub fn open_sync_octal(path: String, flags: String, mode: String) -> Int
+
 @external(javascript, "../fs_ffi.mjs", "open_async")
 pub fn open(path: String, flags: String, mode: Int) -> Promise(FileHandle)
+
+@external(javascript, "../fs_ffi.mjs", "open_async")
+pub fn open_octal(
+  path: String,
+  flags: String,
+  mode: String,
+) -> Promise(FileHandle)
 
 @external(javascript, "../fs_ffi.mjs", "read_dir_sync")
 pub fn read_dir_sync(path p: String, encoding e: String) -> Array(Dirent)
@@ -255,7 +276,7 @@ pub fn file_handle_write(
   offset: Int,
   length: Int,
   position: Int,
-) -> Promise(FileReadResult)
+) -> Promise(FileWriteResult)
 
 @external(javascript, "../fs_ffi.mjs", "dirent_is_block_device")
 pub fn dirent_is_block_device(dirent: Dirent) -> Bool

@@ -120,15 +120,15 @@ pub fn njs_version_number() -> Int
 pub fn njs_engine() -> String
 
 /// Register a lifecycle event callback. The only currently defined event
-/// is `"exit"`, called when a worker process shuts down cleanly.
+/// is `"exit"`, called when the JS context is torn down, including at request cleanup.
 @external(javascript, "../ngx_ffi.mjs", "njs_on")
 pub fn njs_on(event: String, callback: fn() -> Nil) -> Nil
 
 @external(javascript, "../ngx_ffi.mjs", "version")
 pub fn version() -> String
 
-@external(javascript, "../ngx_ffi.mjs", "parse_query_string")
+@external(javascript, "../querystring_ffi.mjs", "decode")
 pub fn parse_query_string(q: String) -> Json
 
-@external(javascript, "../ngx_ffi.mjs", "make_query_string")
+@external(javascript, "../querystring_ffi.mjs", "encode")
 pub fn make_query_string(q: Json) -> String

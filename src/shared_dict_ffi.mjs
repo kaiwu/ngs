@@ -19,7 +19,7 @@ export function shared_memory_error_message() {
 }
 
 export function add(d, k, v, t) {
-    return t ? d.add(k, v, t) : d.add(k, v);
+    return t ? d.add(k, itemValue(v), t) : d.add(k, itemValue(v));
 }
 
 export function capacity(d) {
@@ -35,17 +35,26 @@ export function shared_dict_delete(d, k) {
 }
 
 export function free_space(d) {
-    return d.freeSpace;
+    return d.freeSpace();
+}
+
+function dictItem(value) {
+    if (typeof value === "string") return new ItemString(value);
+    return Number.isInteger(value) ? new ItemInt(value) : new ItemNumber(value);
+}
+
+function itemValue(item) {
+    if (item instanceof ItemString) return item.s;
+    if (item instanceof ItemInt) return item.i;
+    return item.n;
+}
+
+function optionalItem(value) {
+    return value === undefined ? new Error(undefined) : new Ok(dictItem(value));
 }
 
 export function get(d, k) {
-    let r = d.get(k);
-    switch (typeof r) {
-        case "string":
-            return new ItemString(r)
-        case "number":
-            return Number.isInteger(r) ? new ItemInt(r) : new ItemNumber(r)
-    }
+    return optionalItem(d.get(k));
 }
 
 export function has(d, k) {
@@ -57,7 +66,8 @@ export function incr(d, k, delta, init, t) {
 }
 
 export function items(d, mc) {
-    return mc ? d.items(mc) : d.items();
+    const entries = mc ? d.items(mc) : d.items();
+    return entries.map(([key, value]) => [key, dictItem(value)]);
 }
 
 export function keys(d, mc) {
@@ -69,22 +79,19 @@ export function name(d) {
 }
 
 export function pop(d, k) {
-    if (has(d, k)) {
-        return new Ok(d.pop(k))
-    }
-    return new Error(undefined)
+    return optionalItem(d.pop(k));
 }
 
 export function replace(d, k, v) {
-    return d.replace(k, v);
+    return d.replace(k, itemValue(v));
 }
 
 export function set(d, k, v, t) {
-    return d.set(k, v, t)
+    return d.set(k, itemValue(v), t);
 }
 
 export function size(d) {
-    return d.size;
+    return d.size();
 }
 
 export function dict_type(d) {

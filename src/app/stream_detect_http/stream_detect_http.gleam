@@ -58,7 +58,7 @@ fn upstream_type(_: StreamSession) -> String {
   case shared_dict.get_shared_dict(dict_name) {
     Ok(dict) ->
       case shared_dict.get(dict, dict_key) {
-        shared_dict.ItemString(value) -> value
+        Ok(shared_dict.ItemString(value)) -> value
         _ -> "tcpback"
       }
     Error(_) -> panic as "unreachable"

@@ -2,6 +2,10 @@
 // Use an alias so the global WebCrypto object remains available below.
 import nativeCrypto from "crypto";
 import {
+    AesGcm, AesKeyLength, DerivationKey, EcKey, HmacHash, KeyAgreement,
+    KeyArrayData, KeyData, KeyPair, OKPKey, RsaHashedKey, SecretKey,
+} from "./njs/crypto.mjs";
+import {
   Hex,
   Base64,
   Base64Url,
@@ -45,7 +49,26 @@ export function subtle() {
 }
 
 export function crypto_key_algorithm(k) {
-    return k.algorithm;
+    const a = k.algorithm;
+    switch (a.name) {
+        case 'HKDF':
+        case 'PBKDF2':
+            return new DerivationKey(a.name);
+        case 'Ed25519':
+        case 'X25519':
+            return new OKPKey(a.name);
+        case 'ECDH':
+        case 'ECDSA':
+            return new EcKey(a.name, a.namedCurve);
+        case 'RSA-OAEP':
+        case 'RSA-PSS':
+        case 'RSASSA-PKCS1-v1_5':
+            return new RsaHashedKey(a.name, a.hash.name, a.modulusLength, a.publicExponent);
+        case 'HMAC':
+            return new HmacHash(a.name, a.hash);
+        default:
+            return new AesKeyLength(a.name, a.length);
+    }
 }
 
 export function crypto_key_extractable(k) {
@@ -68,12 +91,26 @@ export function crypto_key_pair_public_key(kp) {
     return kp.publicKey;
 }
 
+// Gleam record labels are snake_case. Translate the WebCrypto dictionaries
+// that use different property names, leaving native algorithm inputs intact.
+function algorithm(a) {
+    if (a instanceof AesGcm) {
+        return { name: a.name, iv: a.iv, additionalData: a.additional_data, tagLength: a.tag_length };
+    }
+    if (a instanceof KeyAgreement) return { name: a.name, public: a.public_key };
+    if (a instanceof EcKey) return { name: a.name, namedCurve: a.named_curve };
+    if (a instanceof RsaHashedKey) {
+        return { name: a.name, hash: a.hash, modulusLength: a.modulus_length, publicExponent: a.public_exponent };
+    }
+    return a;
+}
+
 export function encrypt(a, k, d) {
-    return crypto.subtle.encrypt(a, k, d);
+    return crypto.subtle.encrypt(algorithm(a), k, d);
 }
 
 export function decrypt(a, k, d) {
-    return crypto.subtle.decrypt(a, k, d);
+    return crypto.subtle.decrypt(algorithm(a), k, d);
 }
 
 export function sign(a, k, d) {
@@ -89,31 +126,37 @@ export function digest(a, d) {
 }
 
 export function import_key(f, k, a, e, ku) {
-    return crypto.subtle.importKey(f, k, a, e, ku);
+    return crypto.subtle.importKey(f, k, algorithm(a), e, ku);
 }
 
-export function export_key(f, k) {
-    return crypto.subtle.exportKey(f, k);
+export function import_jwk(k, a, e, ku) {
+    return import_key("jwk", k, a, e, ku);
 }
 
-export function generate_key(a, e, u) {
-    return crypto.subtle.generateKey(a, e, u);
+export async function export_key(f, k) {
+    const data = await crypto.subtle.exportKey(f, k);
+    return data instanceof ArrayBuffer ? new KeyArrayData(data) : new KeyData(data);
+}
+
+export async function generate_key(a, e, u) {
+    const key = await crypto.subtle.generateKey(algorithm(a), e, u);
+    return key.privateKey === undefined ? new SecretKey(key) : new KeyPair(key);
 }
 
 export function derive_bits(a, k, l) {
-    return crypto.subtle.deriveBits(a, k, l);
+    return crypto.subtle.deriveBits(algorithm(a), k, l);
 }
 
 export function derive_key(a, k, dka, e, ku) {
-    return crypto.subtle.deriveKey(a, k, dka, e, ku);
+    return crypto.subtle.deriveKey(algorithm(a), k, algorithm(dka), e, ku);
 }
 
 export function wrap_key(f, k, wk, wa) {
-    return crypto.subtle.wrapKey(f, k, wk, wa);
+    return crypto.subtle.wrapKey(f, k, wk, algorithm(wa));
 }
 
 export function unwrap_key(f, wk, uk, ua, uka, e, ku) {
-    return crypto.subtle.unwrapKey(f, wk, uk, ua, uka, e, ku);
+    return crypto.subtle.unwrapKey(f, wk, uk, algorithm(ua), algorithm(uka), e, ku);
 }
 
 export function create_hash(algorithm) {

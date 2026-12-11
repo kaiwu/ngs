@@ -122,21 +122,16 @@ fn handle_get(
 
   case key {
     "" -> http.return_text(r, 400, "missing key\n")
-    _ -> {
-      case shared_dict.has(dict, key) {
-        False -> http.return_text(r, 404, "not found\n")
-        True -> {
-          case shared_dict.get(dict, key) {
-            shared_dict.ItemString(value) ->
-              http.return_text(r, 200, value <> "\n")
-            shared_dict.ItemInt(value) ->
-              http.return_text(r, 200, int.to_string(value) <> "\n")
-            shared_dict.ItemNumber(value) ->
-              http.return_text(r, 200, ngx.to_string(value) <> "\n")
-          }
-        }
+    _ ->
+      case shared_dict.get(dict, key) {
+        Error(Nil) -> http.return_text(r, 404, "not found\n")
+        Ok(shared_dict.ItemString(value)) ->
+          http.return_text(r, 200, value <> "\n")
+        Ok(shared_dict.ItemInt(value)) ->
+          http.return_text(r, 200, int.to_string(value) <> "\n")
+        Ok(shared_dict.ItemNumber(value)) ->
+          http.return_text(r, 200, ngx.to_string(value) <> "\n")
       }
-    }
   }
 }
 

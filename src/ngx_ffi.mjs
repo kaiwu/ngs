@@ -265,14 +265,6 @@ export function njs_on(event, cb) {
     njs.on(event, cb);
 }
 
-export function parse_query_string(q) {
-    return require('querystring').parse(q);
-}
-
-export function make_query_string(q) {
-    return require('querystring').stringify(q);
-}
-
 export function headers_append(headers, name, value) {
     return headers.append(name, value);
 }
@@ -282,7 +274,8 @@ export function headers_delete(headers, name) {
 }
 
 export function headers_get(headers, name) {
-    return headers.get(name);
+    const value = headers.get(name);
+    return value === null ? new Error(undefined) : new Ok(value);
 }
 
 export function headers_get_all(headers, name) {

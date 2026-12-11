@@ -5,200 +5,45 @@
 - 🔄 In Progress
 - ⬚ Pending
 
-## Preparing for njs 1.0.3 (upstream preview)
+## njs 1.0.3 release review
 
-Reviewed on 2026-11-26 from the pinned `1.0.2` tag (`72e6a980`) through
-`../njs` master at `bfb44bbb` (2026-11-24, 109 commits). Upstream master
-matched the sibling checkout. Its header reports `1.0.3` / `0x010003`, while
-`1.0.2` is still the latest tag and `CHANGES` entry. The QuickJS API audit
-returned the same **344/344 entries in 38 groups** at both revisions. The two
-TypeScript declaration changes document null-prototype query objects.
-[Upstream comparison](https://github.com/nginx/njs/compare/1.0.2...bfb44bbbe8b98e5d4bfb7e0f01404d7f2b0b0bee)
+The release spans 163 upstream commits and 140 files from `1.0.2` (`72e6a980`)
+to `1.0.3` (`d2dc8a98`, 2026-12-10). The preview in ngs `abc1f41` covered
+the first 109 commits through `bfb44bbb`. All five of its executable binding
+TODOs now run in the regular Bun suite. [Upstream comparison](https://github.com/nginx/njs/compare/1.0.2...1.0.3) · [Release notes](submodules/njs/CHANGES) · [Gleam migration notes](README.md#migrating-bindings-to-njs-103)
 
-An isolated clean build with `nginx.makefile`, nginx 1.30.8 and the pinned
-Bellard QuickJS (`3d5e064e`) served HTTP requests on the preview. The same
-bundled Gleam bindings gave these results on the two binaries.
-
-| Binding or operation | Pinned 1.0.2 | Preview `bfb44bbb` |
-| --- | --- | --- |
-| `http.args` reading `q=a%26b` | `q` was `"a"`, ordinary object | `q` was `"a&b"`, null prototype |
-| `crypto.digest("SHA-256", data)` | Returned value had no `.then` | Returned a promise |
-| `ngx.parse_query_string` | Dynamic `require` failed | Same failure. The `njs/querystring` binding succeeded on both |
-| `shared_dict.get` on a miss, `replace` on a live string | `undefined` on miss, `TypeError` for `ItemString` replacement | Both binding mismatches persist |
-
-### Binding fixes to prepare
-
-- ⬚ **HTTP request and reply types** (`292556aa`, `76bf6406`). In
-  `src/njs/http.gleam`, `parent` promises an `HTTPRequest` and `HTTPResponse`
-  aliases `HTTPRequest`. Make parent lookup optional. Only a reply viewed by
-  its executing parent exposes that parent. A subrequest handler sees
-  `undefined`. Give replies access to status, response body, headers and
-  variables, and reserve `read_request_*` and `set_return_value` for the
-  executing request. Verify existing join/chaining handlers and an async
-  `js_set` using a completed reply's variable.
-- ⬚ **Shared dictionary values and expiry** (`9a074ab0`, `28977360`).
-  In `src/shared_dict_ffi.mjs`, return a `Result(DictItem, Nil)` for `get` and
-  convert the result of one native `pop` call the same way. Today a miss can
-  escape as `undefined` and `pop` can wrap a raw value after a separate `has`.
-  Unwrap `DictItem` for `replace`, change `items` from `Array(DictItem)` to
-  `Array(#(String, DictItem))` with value conversion, and call `size()` and
-  `freeSpace()` to obtain numbers.
-  Migrate keyval, rate-limit and stream callers. Cover empty strings, zero
-  and expiry. After expiry, `replace` and `delete` return false, `add` can
-  create the key and `incr` starts at `init + delta`. A failed live update
-  must preserve both the old value and its expiry.
-- ⬚ **Query arguments and forwarding** (`437bfdbf`, `adbb9280`, `2786bd98`,
-  `418184c2`). Route `ngx.parse_query_string` and `ngx.make_query_string`
-  through the built-in ESM import already used in `src/querystring_ffi.mjs`.
-  Test these helpers and `http.args` through a bundle. Parsed names are own
-  properties on a null-prototype object. Cover duplicate and empty names,
-  names such as `toString`, encoded separators, replacement of invalid UTF-8
-  and the 1,000-segment limit on `r.args`. Encode decoded values when building
-  query strings in subrequests or redirects. Invalid literal spaces/control
-  characters reject the subrequest (`TypeError`) or fail the redirect (HTTP
-  500). Valid percent-encoded arguments should pass through.
-- ⬚ **WebCrypto types and error handling** (`23350925`, `c4a6f416`,
-  `f97490a4`, `4e3c8782`). Exercise `crypto.digest` with a direct promise
-  chain and verify early validation failures reject the promise. Existing
-  `await`-based examples hide this change. In `src/njs/crypto.gleam` and
-  `src/crypto_ffi.mjs`, distinguish generated secret keys from key pairs,
-  support JWK object input and wrap the actual JWK/binary export result in
-  the declared `KeyData` variant. Represent derivation parameters and the
-  name-only `key.algorithm` for HKDF/PBKDF2. Map the Gleam AES-GCM fields to
-  `additionalData` and `tagLength`. The example's empty AAD and default tag
-  length hide the current mismatch. Verify a non-default tag and nonempty AAD.
-- ⬚ **Optional arguments and return values.** Add a no-input flush to
-  `njs/text_decoder` (`a574881b`, `c1fc7f03`) and expose `ignoreBOM` in its
-  typed constructor options. Test a split leading BOM, a midstream BOM, and
-  a new stream after flushing. In `njs/stream`, expose
-  optionless `send_upstream` / `send_downstream`. The current `SendOption`
-  has only `last` and `flush`. Document synchronous `send` inside the filter
-  callback and use the directional methods for deferred writes (`1dc9fddb`,
-  `196711b0`). In `njs/headers`, represent the native `null` from a missing
-  Fetch header explicitly and distinguish it from an empty string.
-
-### QuickJS runtime checks for the upgrade
-
-- 🔄 **Object ownership across requests** (`8aeef510`, `0b036970`, `aaaf5712`).
-  With `js_context_reuse 1`, verify that HTTP/stream variable views, HTTP
-  headers, forms and subrequest replies expire with their host context. A
-  reply remains readable until its parent is detached. Separately verify that
-  Fetch `Headers`, `Request`, `Response` and copied body `ArrayBuffer` values
-  survive cleanup. Check independent header copies, an unread network body
-  consumed once, and that editing a returned buffer preserves the original
-  request bytes. Upstream fixtures include `nginx/t/js_http_object_lifetime.t`,
-  `stream_js_object_lifetime.t` and `js_fetch_ownership.t`.
-- 🔄 **Initialization, timers and teardown** (`9d99e848`, `72774fc2`,
-  `493cfbc7`, `dfbcbe90`, `548e5179`). Move any request-bound work started by
-  a bundle initializer into a handler. Fetch and timers are rejected at import.
-  Synchronous constructors and immediately settled promise jobs remain valid.
-  Check that a rejected or unresolved top-level await fails context creation.
-  Exercise repeated timer cancellation and self-cancellation. Correct the
-  description of `ngx.njs_on("exit", ...)` in `src/njs/ngx.gleam` to cover
-  request-context teardown and verify hooks are cleared before context reuse.
-- 🔄 **Persistence and transport.** Exercise a multi-worker `state=` zone
-  across reload and restart. Expect valid JSON with expired entries omitted,
-  the zone TTL for a restored entry without an expiry, and graceful retirement
-  of old workers while writes continue. Saves are rate-limited across the zone.
-  A failed save should preserve the previous state file (`64f5c15e` through
-  `aeef0bfe`).
-  For HTTPS Fetch, cover a variable `js_fetch_proxy` that resolves to empty
-  (direct TLS) and one that selects the proxy (CONNECT). Include a stream
-  HTTPS fetch. These are nginx configuration and transport checks for the
-  existing Fetch API (`bfb44bbb`, `d206219e`).
-- 🔄 **Crypto and library behavior.** Check Ed25519, X25519 and AES-KW against
-  the OpenSSL linked into nginx HTTP and stream. Distinguish an unavailable
-  algorithm from a failing operation. Cover empty HMAC key rejection,
-  wrong-length ECDSA signatures resolving to false, AES-CTR empty input and
-  its 1–128-bit counter contract, derived-key length/type validation, and
-  rejected export/wrap formats. Cover catchable host/library `Error` results
-  (`0852c711`) and repeated fs, subrequest and Fetch body reads after upstream's
-  memory-management fixes. Buffer and TextDecoder detach handling also changed
-  upstream. QuickJS-NG allocation fixes and legacy njs VM/parser changes can
-  be tracked upstream.
-
-### Bun integration fixtures
-
-The upstream nginx regression tests are in `../njs/nginx/t`. Engine-level
-vectors are in `../njs/test`. The separate `njs-examples` checkout at
-`d5de982` matches our submodule and supplies four access-phase handlers and
-two X.509 test vectors. The Bun fixtures use the vendored copy.
-
-| Upstream source | Assertions running in nginx with QuickJS |
+| Area | Impact on the Gleam bindings and runtime |
 | --- | --- |
-| `nginx/t/js_args.t`, `test/querystring.t.mjs` | Compare HTTP args with the compiled querystring binding. Cover repeated, empty and case-sensitive names, encoded separators, invalid UTF-8 recovery, null prototypes and the 1,000-segment boundary. |
-| `nginx/t/js_http_runtime_isolation.t`, `js_fetch_ownership.t`, `js_async.t` | Check parent identity on a completed reply, the child's encoded argument, independent Fetch header copies, body consumption and idempotent timer cancellation. |
-| `nginx/t/js_shared_dict.t`, `js_shared_dict_state_timeout.t` | After observed expiry, check delete, add and increment. Wait for the state file to appear, restart nginx, then check the value and its original expiration. |
-| `nginx/t/js_fetch_proxy_https.t`, `stream_js_fetch_https.t`, `stream_js_send_async.t` | A local TLS origin serves both direct and proxied requests. The fixture counts CONNECT requests, verifies the test certificate, and checks the bytes sent in both directions by a deferred stream filter. |
-| `test/text_decoder.t.js`, `test/webcrypto/{digest,promise,import}.t.mjs` | Check BOM handling across chunks and flush, the SHA-256 digest bytes, promise rejection for an unknown digest, and empty versus valid HMAC key import. |
-| `njs-examples/njs/http/access/` | Run all four reference handlers. Verify signed body forwarding, identity propagation and denial, independent bearer quotas with Retry-After, and form-based routing to two backends. |
-| `njs-examples/njs/http/certs/js/x509_test.js` | Send the upstream DER vector and client PEM through nginx and assert the decoded values and SANs. These exercise the reference X.509 parser. The Gleam certificate handlers are still pending. |
+| HTTP and query strings | Both parsers split before percent decoding, preserve repeated keys and return null-prototype objects. The final tag removed the preview's 1,000-segment cap on `r.args`. The querystring module still defaults to 1,000, and nonpositive numeric limits remove the cap. The bundled `ngx` helpers use its ESM import. Typed querystring options now forward the native option names. Subrequests and internal redirects validate literal spaces and controls in arguments. |
+| Requests and replies | Distinct types limit body reads and `set_return_value` to the executing request. Reply status, body, headers and variables remain accessible while the parent is alive. Parent lookup is optional. The fixture reads an async `js_set` variable from a completed reply. Request-bound native views expire with their context. |
+| Fetch and streams | Fetch headers distinguish missing and empty values and propagate callback exceptions. The release fixes ownership of copied headers and body buffers, proxy selection and TLS tunnels, address failover, early responses and keepalive reuse. `js_fetch_conf_command` configures OpenSSL in HTTP and stream. The default protocols are TLS 1.2 and 1.3. Directional stream sends can omit options. The release also fixes filter callback replacement and event type validation. |
+| Initialization and teardown | Start fetches and timers inside handlers. QuickJS now checks rejected or pending top-level awaits during import, ignores stale timer IDs, and clears exit hooks before context reuse. The release fixture exercises timer cancellation. |
+| Shared dictionaries | Reads and atomic pops wrap values in `Result`, replace unwraps its input, items contain typed pairs, and size and free space call the native methods. Upstream tightened timeout and increment validation and fixed expiry, worker reload/save coordination, JSON output and numeric precision. The restart fixture checks a fractional value and a live key's original expiry. |
+| WebCrypto and native crypto | SubtleCrypto returns promises for success and validation errors. Gleam models generated secret keys and pairs, JWK and binary exports, derivation parameters, and algorithm metadata including name-only HKDF and PBKDF2 keys. AES-GCM forwards AAD and tag length. Upstream corrected key formats, lengths, counter validation, wrong-length ECDSA verification, algorithm availability, and OpenSSL errors. Ed25519, X25519 and AES-KW availability depends on the linked SSL library. AES-KW is disabled on BoringSSL and AWS-LC. |
+| Filesystem | The release validates flags and modes, accepts octal mode strings, and fixes default creation mode, directory reads, buffer access and recursive removal. Synchronous and promise bindings expose octal modes. FileHandle read/write convert the native result records, including byte counts and buffers. |
+| Text, Buffer, zlib and XML | The decoder supports a no-input flush and explicit BOM policy. Zlib inflate accepts options for raw and wrapped streams with preset dictionaries. Exclusive XML canonicalization preserves comments when excluding a subtree. The parser disables network access and attribute removal ignores DTD declarations. Buffer, TextEncoder, typed arrays and XML retain their JS signatures. |
+| Native engine and build | The njs VM added `njs_vm_prototype_set` and a `shared` argument to `njs_vm_value_array_buffer_set`. QuickJS buffer helpers changed and nginx builds its engine libraries under `objs/njs/`. This repository has no direct C callers. Legacy VM parser, RegExp, String, JSON, Array and big-endian fixes, QuickJS-NG allocation fixes, and upstream test/CI changes are covered in the tag comparison. |
 
-Run the new suites on the pin or select a clean nginx binary built with the
-reviewed preview. The harness checks the actual QuickJS engine and version.
-The 11 preview-only cases also activate when the vendored header reaches
-`0x010003`.
+The API audit finds 344 of 344 configured QuickJS entries across 38 groups.
+The [release fixture](tests/njs_1_0_3/do.test.js) verifies behavior against the
+vendored version and exercises the compiled Gleam types. The earlier
+[njs 1.0.2 suite](tests/njs_1_0_2/do.test.js) continues to check XML, Buffer
+and Fetch framing. The multi-worker reload stress, top-level await failure
+matrix, and exhaustive detached-view lifetime tests remain in the upstream
+nginx suite. The local persistence check uses a single-process restart.
 
-```sh
-bun test tests/njs_1_0_3/do.test.js tests/njs_examples/do.test.js
-NGS_NJS_PREVIEW_BIN=/absolute/path/to/objs/nginx bun test
-```
+### Local verification
 
-Five executable `test.todo` cases specify the binding fixes for bundled
-query helpers, dictionary values and collection metrics, AES-GCM AAD/tag
-length, and optional Fetch headers. Run them with
-`bun test --todo tests/njs_1_0_3/do.test.js` and promote each to `test` with
-its corresponding fix. [Upgrade fixture](tests/njs_1_0_3/do.test.js) ·
-[Example fixture](tests/njs_examples/do.test.js)
+With nginx 1.30.9, Bellard QuickJS `3d5e064e` and OpenSSL 4.1.1, `gleam test`
+passed all 17 unit tests and `bun test` passed all 146 integration tests across
+31 files. The full Bun suite also passed on a clean native build from the pinned
+nginx and njs sources. Both release fixtures check the running QuickJS version
+against the vendored header.
 
-On 2026-11-26, the full Bun run on `1.0.2` had 122 passes, 11 preview skips
-and five TODOs. The full run on `bfb44bbb` had 133 passes and the same five
-TODOs. Running the TODO bodies separately on the preview confirmed all five
-binding mismatches. All 17 Gleam unit tests passed.
-
-The following cases remain for release qualification.
-
-- ⬚ **HTTP, stream and Fetch lifetimes.** Add paired requests with context
-  reuse to check the documented lifetime of headers, forms, variables and
-  replies, alongside independently owned Fetch data. Exercise a redirect
-  and a periodic callback. Use `js_http_lifetime_scopes.t`,
-  `js_http_object_lifetime.t`, `stream_js_object_lifetime.t` and
-  `js_fetch_headers_lifetime.t` as the upstream references.
-- ⬚ **Initialization and teardown.** Extend the fixture with separate import
-  modules for a settled and a rejected top-level await. Check context creation
-  and callback cleanup across subsequent requests against `js_import2.t`,
-  `stream_js_import2.t`, `js_teardown.t` and `js_exit.t`.
-- ⬚ **State-file reload.** Add a multi-worker fixture that reloads during
-  normal writes. Check old-worker exit, valid JSON, restored live values and
-  the zone TTL for legacy records. The current restart test uses one process.
-- ⬚ **WebCrypto and typed calls.** Use `js_webcrypto.t` and
-  `stream_js_webcrypto.t` for algorithm availability in each module, then
-  `test/webcrypto/{key_algorithm,key_format,derive_ecdh,wrap}.t.mjs` for
-  key metadata and format results. Exercise an optional request parent,
-  no-input decoder flush and optionless directional sends through Gleam once
-  those signatures exist. Today's flush calls the native no-argument method.
-
-### Before updating the dependency
-
-- ⬚ **Verify the executable after an incremental build.** Upstream moved
-  module archives and the generated header to nginx's `objs/njs/` and isolated
-  them from the CLI build (`0518cdd4` through `b59abf30`). In the isolated
-  static build, changing only `njs/src/qjs.c` and running
-  `make -C submodules/nginx -j6` rebuilt `qjs.o` and `libqjs.a` but left the
-  executable serving the old code. A second invocation relinked nginx. A
-  temporary change to the engine label confirmed both outcomes over HTTP.
-  Qualify the release from a clean build and check that a single incremental
-  make relinks nginx after a QuickJS source edit before relying on that path.
-- ⬚ Reconcile `bfb44bbb..<release tag>` and the final `CHANGES` before moving
-  the gitlink. Update and rebuild native callers of
-  `njs_vm_value_array_buffer_set` for its new `shared` argument and check
-  callers of the renamed QuickJS buffer helpers.
-- ⬚ Run `make -f nginx.makefile nginx`, `gleam test`, `npm run build`, the
-  full `bun test` suite and `bun run scripts/audit_njs_apis.ts` against the
-  final pin. The 1.0.2 fixture now checks the exact selected version alongside
-  its QuickJS, XML, Buffer and Fetch assertions. CI currently runs Gleam tests
-  and formatting. Add the nginx integration checks so the compiled bindings
-  execute on the release binary.
+The preview's incremental-link issue still applies to the static build. In an
+isolated checkout, touching `njs/src/qjs.c` and running `make -C submodules/nginx -j6`
+rebuilt `libqjs.a` and left the nginx executable's timestamp unchanged. A second
+invocation relinked nginx. Use a clean native build for release verification.
 
 ## Completed Implementations (with tests)
 
@@ -359,11 +204,9 @@ exclusion, in-place wrapper updates, copied sources, detached node/descendant re
 undefined detached parents, and rejection of invalid mutations and exclusions.
 `setText`/`setAttribute` require strings; use the removal functions for deletion.
 
-Canonicalization forwards the native arguments. One existing upstream limitation
-remains: when an excluding node is supplied, QuickJS constructs a comment-free
-node set even with `with_comments = True`. Comment inclusion without an excluding
-node and exclusion without comments are covered separately; ngs does not alter the
-upstream canonicalizer.
+Canonicalization forwards the native arguments. In 1.0.2, supplying an excluding node discarded
+comments even with `with_comments = True`. The 1.0.3 fixture verifies the
+upstream fix with both options together.
 
 ### Fetch and Buffer behavior — ✅
 

@@ -10,6 +10,10 @@ import * as response from '../../build/dev/javascript/ngs/njs/response.mjs';
 import * as timers from '../../build/dev/javascript/ngs/njs/timers.mjs';
 import * as stream from '../../build/dev/javascript/ngs/njs/stream.mjs';
 
+import * as fs from '../../build/dev/javascript/ngs/njs/fs.mjs';
+import * as zlib from '../../build/dev/javascript/ngs/njs/zlib.mjs';
+import { key_roundtrip, reply_variable, release_label } from '../../build/dev/javascript/ngs/njs/release_1_0_3.mjs';
+
 function json(r, result) {
     http.return_text(r, 200, JSON.stringify(result));
 }
@@ -46,7 +50,11 @@ function dictCollection(r) {
     shared.clear(zone);
     shared.set(zone, 'sample', new shared.ItemInt(17), 60000);
     const [[key, value]] = shared.items(zone, 1);
-    json(r, { size: shared.size(zone), free: typeof shared.free_space(zone), key, value: value.i });
+    const strings = shared.get_shared_dict('saved')[0];
+    shared.set_default(strings, 'text', new shared.ItemString('before'));
+    shared.replace(strings, 'text', new shared.ItemString(''));
+    const empty = shared.pop(strings, 'text')[0].s;
+    json(r, { empty, size: shared.size(zone), free: typeof shared.free_space(zone), key, value: value.i });
 }
 
 async function gcm(r) {
@@ -83,18 +91,17 @@ function decode(r) {
     const d = decoder.new$('utf-8', new decoder.TextDecoderOptions(false));
     const streaming = new decoder.TextDecodeOptions(true);
     const chunk = bytes => decoder.decode(d, new Uint8Array(bytes).buffer, streaming);
-    // The no-input flush has no Gleam signature yet.
     json(r, [chunk([0xef]), chunk([0xbb, 0xbf, 65]), chunk([0xef, 0xbb, 0xbf, 66]),
-        chunk([0xe2]), d.decode(), chunk([0xef, 0xbb, 0xbf, 67]), d.decode()]);
+        chunk([0xe2]), decoder.flush(d), chunk([0xef, 0xbb, 0xbf, 67]), decoder.flush(d)]);
 }
 
 function child(r) {
-    json(r, { hasParent: http.parent(r) !== undefined, label: http.args(r).label });
+    json(r, { hasParent: http.parent(r).isOk(), label: http.args(r).label });
 }
 
 async function reply(r) {
     const res = await http.subrequest(r, '/child', qs.encode({ label: 'a & b' }));
-    json(r, { status: http.status(res), sameParent: http.parent(res) === r,
+    json(r, { status: http.status(res), sameParent: http.parent(res)[0] === r,
         child: JSON.parse(http.response_text(res)) });
 }
 
@@ -103,8 +110,8 @@ async function fetchObjects(r) {
     const req = request.from_url('http://127.0.0.1/example', { method: 'POST', headers: original, body: 'body' });
     const res = response.from_string('response', new response.ResponseOption(201, original, 'Created'));
     headers.set(original, 'X-Token', 'changed');
-    json(r, { requestHeader: headers.get(request.headers(req), 'X-Token'),
-        responseHeader: headers.get(response.headers(res), 'X-Token'),
+    json(r, { requestHeader: headers.get(request.headers(req), 'X-Token')[0],
+        responseHeader: headers.get(response.headers(res), 'X-Token')[0],
         sameHeaders: response.headers(res) === response.headers(res),
         bodyUsedBefore: response.has_body(res), body: await response.text(res),
         bodyUsedAfter: response.has_body(res), requestBody: await request.text(req) });
@@ -126,8 +133,8 @@ function counters() {
 
 function seed(r) {
     const zone = counters();
-    for (const key of ['clock', 'remove', 'add', 'increment']) shared.set(zone, key, new shared.ItemInt(42), 100);
-    json(r, shared.get(zone, 'increment').i);
+    for (const key of ['clock', 'remove', 'replace', 'add', 'increment']) shared.set(zone, key, new shared.ItemInt(42), 100);
+    json(r, shared.get(zone, 'increment')[0].i);
 }
 
 function expired(r) {
@@ -136,16 +143,21 @@ function expired(r) {
 
 function update(r) {
     const zone = counters();
-    json(r, { deleted: shared.delete$(zone, 'remove'), added: shared.add(zone, 'add', new shared.ItemInt(0), 60000),
-        value: shared.get(zone, 'add').i, increment: shared.incr(zone, 'increment', 3, 7, 60000),
-        stored: shared.get(zone, 'increment').i });
+    json(r, { deleted: shared.delete$(zone, 'remove'), replaced: shared.replace(zone, 'replace', new shared.ItemInt(1)),
+        added: shared.add(zone, 'add', new shared.ItemInt(0), 60000),
+        value: shared.get(zone, 'add')[0].i, increment: shared.incr(zone, 'increment', 3, 7, 60000),
+        stored: shared.get(zone, 'increment')[0].i });
 }
 
 function saved(r) {
     const zone = shared.get_shared_dict('saved')[0];
-    if (http.method(r) === 'POST') shared.set(zone, 'marker', new shared.ItemString('kept'), 30000);
+    const numbers = shared.get_shared_dict('saved_numbers')[0];
+    if (http.method(r) === 'POST') {
+        shared.set(zone, 'marker', new shared.ItemString('kept'), 30000);
+        shared.incr_number(numbers, 'precision', 0.123456789012345, 0.0, 0);
+    }
     const ttl = shared.ttl(zone, 'marker');
-    json(r, ttl.isOk() ? { value: shared.get(zone, 'marker').s, ttl: ttl[0] } : null);
+    json(r, ttl.isOk() ? { value: shared.get(zone, 'marker')[0].s, ttl: ttl[0], precision: shared.get(numbers, 'precision')[0].n } : null);
 }
 
 async function fetchTls(r) {
@@ -165,14 +177,84 @@ function streamFilter(s) {
     stream.on(s, upload, event => {
         if (!event.s.length) return;
         stream.off(s, upload);
-        const options = new stream.SendOption(false, true);
         timers.set_timeout(() => {
-            stream.send_downstream(s, stream.variables(s).message + '\n', options);
-            stream.send_upstream(s, 'GET /stream-origin HTTP/1.0\r\nHost: localhost\r\n\r\n', options);
+            stream.send_downstream_default(s, stream.variables(s).message + '\n');
+            stream.send_upstream_default(s, 'GET /stream-origin HTTP/1.0\r\nHost: localhost\r\n\r\n');
         }, 1, []);
     });
 }
 
-export default { version, args, digest, emptyHmac, decode, reply, child, fetchObjects,
+function queryLimits(r) {
+    const input = 'a=1&b=2&c=3';
+    const parse = max => qs.parse(input, '&', '=', new qs.MaxKeys(max));
+    const custom = qs.parse('key:value', ';', ':', new qs.ParseOptions(s => s.toUpperCase(), 1));
+    json(r, { limited: parse(1), unlimited: parse(0), negative: parse(-1), custom,
+        encoded: qs.stringify(custom, ';', ':', new qs.StringifyOptions(s => s.toLowerCase())) });
+}
+
+function decoderBom(r) {
+    const d = decoder.new$('utf-8', new decoder.TextDecoderBomOptions(false, true));
+    json(r, { ignoreBOM: decoder.ignore_bom(d), text: decoder.decode(d, new Uint8Array([0xef, 0xbb, 0xbf, 65]).buffer) });
+}
+
+async function derive(r) {
+    const bytes = s => new TextEncoder().encode(s).buffer;
+    const toHex = b => Buffer.from(b).toString('hex');
+    const importBase = name => crypto.import_key('raw', bytes('password'), new crypto.DerivationKey(name),
+        false, ['deriveBits', 'deriveKey']);
+    const pbkdf = await importBase('PBKDF2');
+    const hkdf = await importBase('HKDF');
+    const params = new crypto.Pbkdf2('PBKDF2', 'SHA-256', bytes('0123456789abcdef'), 2);
+    const aes = await crypto.derive_key(params, pbkdf, new crypto.AesKeyLength('AES-GCM', 128), true, ['encrypt']);
+    const raw = await crypto.export_key('raw', aes);
+    const pair = (await crypto.generate_key(new crypto.EcKey('ECDH', 'P-256'), false, ['deriveBits'])).pair;
+    const key = crypto.crypto_key_pair_private_key(pair);
+    const peer = crypto.crypto_key_pair_public_key(pair);
+    const agreed = await crypto.derive_bits(new crypto.KeyAgreement('ECDH', peer), key, 128);
+    json(r, { names: [crypto.crypto_key_algorithm(pbkdf).name, crypto.crypto_key_algorithm(hkdf).name],
+        pbkdf: toHex(await crypto.derive_bits(params, pbkdf, 128)), aes: toHex(raw.d),
+        hkdf: toHex(await crypto.derive_bits(new crypto.Hkdf('HKDF', 'SHA-256', bytes('salt'), bytes('info')), hkdf, 128)),
+        agreed: agreed.byteLength, curve: crypto.crypto_key_algorithm(key).named_curve });
+}
+
+async function filesystem(r) {
+    const dir = api.prefix() + '/modes';
+    fs.mkdir_sync_octal(dir, '700');
+    const path = dir + '/data';
+    fs.write_file_sync(path, 'a', new fs.WriteFileOctalOption('600', 'wx'));
+    await fs.append_file(path, 'b', new fs.WriteFileOctalOption('600', 'a'));
+    const handle = await fs.open_octal(path, 'r+', '600');
+    const write = await fs.file_handle_write(handle, Buffer.from('c'), 0, 1, 2);
+    const read = await fs.file_handle_read(handle, 3, 0);
+    await fs.file_handle_close(handle);
+    const fileMode = fs.stats_mode(fs.stat_sync(path)[0]) & 0o777;
+    const dirMode = fs.stats_mode(fs.stat_sync(dir)[0]) & 0o777;
+    const data = await fs.read_file(path, new fs.ReadFileOption('utf8', 'r'));
+    const invalid = await fs.open_octal(path, 'r', '8').then(() => 'accepted', e => e.name);
+    fs.unlink_sync(path);
+    fs.rmdir_sync(dir);
+    json(r, { fileMode, dirMode, data, invalid, written: [write.bytes_written, write.buffer.toString()],
+        read: [read.bytes_read, read.buffer.toString('utf8', 0, read.bytes_read)] });
+}
+
+function compression(r) {
+    const data = 'shared prefix and payload';
+    const dictionary = new zlib.Dictionary(Buffer.from('shared prefix'));
+    const wrapped = zlib.deflate_sync(data, dictionary);
+    const raw = zlib.deflate_raw_sync(data, dictionary);
+    json(r, [zlib.inflate_sync_with_options(wrapped, dictionary).toString(),
+        zlib.inflate_raw_sync_with_options(raw, dictionary).toString()]);
+}
+
+function headerCallback(r) {
+    const h = headers.from_array([['a', 'b']]);
+    const error = new Error('callback');
+    try { headers.for_each(h, () => { throw error; }); }
+    catch (caught) { return json(r, caught === error); }
+    json(r, false);
+}
+
+export default { key_roundtrip, reply_variable, release_label, queryLimits, decoderBom, derive,
+    filesystem, compression, headerCallback, version, args, digest, emptyHmac, decode, reply, child, fetchObjects,
     cancelTimer, seed, expired, update, saved, fetchTls, streamAccess, streamFilter,
     queryHelpers, dictValues, dictCollection, gcm, optionalHeaders };

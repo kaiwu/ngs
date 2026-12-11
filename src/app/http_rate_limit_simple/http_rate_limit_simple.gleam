@@ -38,20 +38,15 @@ fn do_ratelimit(r: HTTPRequest, dict: SharedDict, vars: JsObject) -> String {
   let limit = get_var_int(vars, "rl_limit", 10)
   let now = ngx.now()
 
-  case shared_dict.has(dict, key) {
-    False -> {
+  case shared_dict.get(dict, key) {
+    Error(Nil) -> {
       let data = encode_data(now, 1)
       let _ = shared_dict.set(dict, key, shared_dict.ItemString(data), 3600)
       "0"
     }
-    True -> {
-      case shared_dict.get(dict, key) {
-        shared_dict.ItemString(raw) -> {
-          process_existing(dict, key, raw, now, window, limit)
-        }
-        _ -> panic as "not possible"
-      }
-    }
+    Ok(shared_dict.ItemString(raw)) ->
+      process_existing(dict, key, raw, now, window, limit)
+    Ok(_) -> panic as "expected a string rate-limit zone"
   }
 }
 

@@ -80,12 +80,12 @@ export function send(s, d, o) {
     s.send(d, o);
 }
 
-export function send_downstream(s, d, o) {
-    s.sendDownstream(d, o);
+export function send_downstream(s, d, ...options) {
+    s.sendDownstream(d, ...options);
 }
 
-export function send_upstream(s, d, o) {
-    s.sendUpstream(d, o);
+export function send_upstream(s, d, ...options) {
+    s.sendUpstream(d, ...options);
 }
 
 export function status(s) {

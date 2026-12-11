@@ -1,10 +1,17 @@
-import gleam/dict.{type Dict}
 import gleam/javascript/array.{type Array}
 import gleam/javascript/promise.{type Promise}
 import njs/buffer.{type ArrayBuffer, type Buffer}
 import njs/ngx.{type JsObject}
 
-pub type HTTPRequest
+/// Native request handle, scoped to the lifetime of its executing context.
+pub type RequestContext(kind)
+
+pub type Executing
+
+pub type SubrequestReply
+
+pub type HTTPRequest =
+  RequestContext(Executing)
 
 pub type BufferOption {
   BufferOption(last: Bool, flush: Bool)
@@ -14,7 +21,7 @@ pub type HTTPHandler =
   fn(HTTPRequest) -> Nil
 
 pub type HTTPResponse =
-  HTTPRequest
+  RequestContext(SubrequestReply)
 
 pub type RequestForm
 
@@ -23,14 +30,15 @@ pub type FormValue {
   FormFile(filename: String)
 }
 
+/// All decoded arguments, including repeated names, on a null-prototype object.
 @external(javascript, "../http_ffi.mjs", "http_args")
-pub fn args(request r: HTTPRequest) -> JsObject
+pub fn args(request r: RequestContext(kind)) -> JsObject
 
 @external(javascript, "../http_ffi.mjs", "http_get_variables")
-pub fn get_variables(request r: HTTPRequest) -> JsObject
+pub fn get_variables(request r: RequestContext(kind)) -> JsObject
 
 @external(javascript, "../http_ffi.mjs", "http_get_raw_variables")
-pub fn get_raw_variables(request r: HTTPRequest) -> Buffer
+pub fn get_raw_variables(request r: RequestContext(kind)) -> JsObject
 
 @external(javascript, "../http_ffi.mjs", "http_set_variables")
 pub fn set_variables(
@@ -49,22 +57,26 @@ pub fn error(request r: HTTPRequest, message m: String) -> HTTPRequest
 pub fn finish(request r: HTTPRequest) -> Nil
 
 @external(javascript, "../http_ffi.mjs", "http_headers_in")
-pub fn headers_in(request r: HTTPRequest) -> Dict(String, String)
+pub fn headers_in(request r: RequestContext(kind)) -> JsObject
 
 @external(javascript, "../http_ffi.mjs", "http_raw_headers_in")
-pub fn raw_headers_in(request r: HTTPRequest) -> Array(#(String, String))
+pub fn raw_headers_in(
+  request r: RequestContext(kind),
+) -> Array(#(String, String))
 
 @external(javascript, "../http_ffi.mjs", "http_get_header_in")
 pub fn get_header_in(
-  request r: HTTPRequest,
+  request r: RequestContext(kind),
   name n: String,
 ) -> Result(String, Nil)
 
 @external(javascript, "../http_ffi.mjs", "http_get_headers_out")
-pub fn get_headers_out(request r: HTTPRequest) -> Dict(String, String)
+pub fn get_headers_out(request r: RequestContext(kind)) -> JsObject
 
 @external(javascript, "../http_ffi.mjs", "http_get_raw_headers_out")
-pub fn get_raw_headers_out(request r: HTTPRequest) -> Array(#(String, String))
+pub fn get_raw_headers_out(
+  request r: RequestContext(kind),
+) -> Array(#(String, String))
 
 @external(javascript, "../http_ffi.mjs", "http_set_headers_out")
 pub fn set_headers_out(
@@ -75,21 +87,21 @@ pub fn set_headers_out(
 
 @external(javascript, "../http_ffi.mjs", "http_get_variable")
 pub fn get_variable(
-  request r: HTTPRequest,
+  request r: RequestContext(kind),
   name n: String,
 ) -> Result(String, Nil)
 
 @external(javascript, "../http_ffi.mjs", "http_get_raw_variable")
 pub fn get_raw_variable(
-  request r: HTTPRequest,
+  request r: RequestContext(kind),
   name n: String,
 ) -> Result(Buffer, Nil)
 
 @external(javascript, "../http_ffi.mjs", "http_version")
-pub fn version(request r: HTTPRequest) -> String
+pub fn version(request r: RequestContext(kind)) -> String
 
 @external(javascript, "../http_ffi.mjs", "http_internal")
-pub fn is_internal(request r: HTTPRequest) -> Bool
+pub fn is_internal(request r: RequestContext(kind)) -> Bool
 
 @external(javascript, "../http_ffi.mjs", "http_internal_redirect")
 pub fn internal_redirect(request r: HTTPRequest, uri u: String) -> Nil
@@ -98,16 +110,17 @@ pub fn internal_redirect(request r: HTTPRequest, uri u: String) -> Nil
 pub fn log(request r: HTTPRequest, message m: String) -> HTTPRequest
 
 @external(javascript, "../http_ffi.mjs", "http_method")
-pub fn method(request r: HTTPRequest) -> String
+pub fn method(request r: RequestContext(kind)) -> String
 
+/// Only a reply viewed by its executing parent exposes that parent.
 @external(javascript, "../http_ffi.mjs", "http_parent")
-pub fn parent(request r: HTTPRequest) -> HTTPRequest
+pub fn parent(request r: RequestContext(kind)) -> Result(HTTPRequest, Nil)
 
 @external(javascript, "../http_ffi.mjs", "http_remote_address")
-pub fn remote_address(request r: HTTPRequest) -> String
+pub fn remote_address(request r: RequestContext(kind)) -> String
 
 @external(javascript, "../http_ffi.mjs", "http_request_line")
-pub fn request_line(request r: HTTPRequest) -> String
+pub fn request_line(request r: RequestContext(kind)) -> String
 
 @external(javascript, "../http_ffi.mjs", "http_request_buffer")
 pub fn request_buffer(request r: HTTPRequest) -> Buffer
@@ -116,10 +129,10 @@ pub fn request_buffer(request r: HTTPRequest) -> Buffer
 pub fn request_text(request r: HTTPRequest) -> String
 
 @external(javascript, "../http_ffi.mjs", "http_response_buffer")
-pub fn response_buffer(request r: HTTPRequest) -> Buffer
+pub fn response_buffer(request r: HTTPResponse) -> Buffer
 
 @external(javascript, "../http_ffi.mjs", "http_response_text")
-pub fn response_text(request r: HTTPRequest) -> String
+pub fn response_text(request r: HTTPResponse) -> String
 
 @external(javascript, "../http_ffi.mjs", "http_return")
 pub fn return_text(request r: HTTPRequest, code c: Int, return t: String) -> Nil
@@ -151,7 +164,7 @@ pub fn send_header(request r: HTTPRequest) -> HTTPRequest
 pub fn set_return_value(request r: HTTPRequest, value v: a) -> Nil
 
 @external(javascript, "../http_ffi.mjs", "http_status")
-pub fn status(request r: HTTPRequest) -> Int
+pub fn status(request r: RequestContext(kind)) -> Int
 
 @external(javascript, "../http_ffi.mjs", "http_set_status")
 pub fn set_status(request r: HTTPRequest, status s: Int) -> HTTPRequest
@@ -164,17 +177,17 @@ pub fn subrequest(
 ) -> Promise(HTTPResponse)
 
 @external(javascript, "../http_ffi.mjs", "http_uri")
-pub fn uri(request r: HTTPRequest) -> String
+pub fn uri(request r: RequestContext(kind)) -> String
 
 @external(javascript, "../http_ffi.mjs", "http_warn")
 pub fn warn(request r: HTTPRequest, message m: String) -> HTTPRequest
 
 @external(javascript, "../http_ffi.mjs", "http_js_var_names")
-pub fn js_var_names(request r: HTTPRequest) -> Array(String)
+pub fn js_var_names(request r: RequestContext(kind)) -> Array(String)
 
 @external(javascript, "../http_ffi.mjs", "http_js_var_names_prefix")
 pub fn js_var_names_with_prefix(
-  request r: HTTPRequest,
+  request r: RequestContext(kind),
   prefix p: String,
 ) -> Array(String)
 

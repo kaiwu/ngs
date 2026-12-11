@@ -7,6 +7,11 @@ pub type CryptoKey
 
 pub type CryptoKeyPair
 
+pub type GeneratedKey {
+  SecretKey(key: CryptoKey)
+  KeyPair(pair: CryptoKeyPair)
+}
+
 pub type SubtleCrypto
 
 pub type Hash
@@ -27,6 +32,25 @@ pub type KeyAlgorithm {
   AesKey(name: String)
   /// Ed25519, X25519
   OKPKey(name: String)
+  /// HKDF and PBKDF2 keys expose only their name.
+  DerivationKey(name: String)
+  AesKeyLength(name: String, length: Int)
+  EcKey(name: String, named_curve: String)
+  RsaHashedKey(
+    name: String,
+    hash: String,
+    modulus_length: Int,
+    public_exponent: TypedArray,
+  )
+  /// HMAC key metadata in njs carries the hash name.
+  HmacHash(name: String, hash: String)
+}
+
+pub type DeriveAlgorithm {
+  Hkdf(name: String, hash: String, salt: ArrayBuffer, info: ArrayBuffer)
+  Pbkdf2(name: String, hash: String, salt: ArrayBuffer, iterations: Int)
+  /// ECDH or X25519 using the peer's public key.
+  KeyAgreement(name: String, public_key: CryptoKey)
 }
 
 pub type EncryptAlgorithm {
@@ -55,7 +79,7 @@ pub fn random_uuid() -> String
 pub fn subtle() -> SubtleCrypto
 
 @external(javascript, "../crypto_ffi.mjs", "crypto_key_algorithm")
-pub fn crypto_key_algorithm(key k: CryptoKey) -> a
+pub fn crypto_key_algorithm(key k: CryptoKey) -> KeyAlgorithm
 
 @external(javascript, "../crypto_ffi.mjs", "crypto_key_extractable")
 pub fn crypto_key_extractable(key k: CryptoKey) -> Bool
@@ -113,6 +137,14 @@ pub fn import_key(
   usages ku: Array(String),
 ) -> Promise(CryptoKey)
 
+@external(javascript, "../crypto_ffi.mjs", "import_jwk")
+pub fn import_jwk(
+  key k: Json,
+  algorithm a: KeyAlgorithm,
+  extractable e: Bool,
+  usages ku: Array(String),
+) -> Promise(CryptoKey)
+
 @external(javascript, "../crypto_ffi.mjs", "export_key")
 pub fn export_key(format f: String, key k: CryptoKey) -> Promise(KeyData)
 
@@ -121,18 +153,18 @@ pub fn generate_key(
   algorithm a: KeyAlgorithm,
   extractable e: Bool,
   usages ku: Array(String),
-) -> Promise(CryptoKeyPair)
+) -> Promise(GeneratedKey)
 
 @external(javascript, "../crypto_ffi.mjs", "derive_bits")
 pub fn derive_bits(
-  algorithm a: a,
+  algorithm a: DeriveAlgorithm,
   base_key k: CryptoKey,
   length l: Int,
 ) -> Promise(ArrayBuffer)
 
 @external(javascript, "../crypto_ffi.mjs", "derive_key")
 pub fn derive_key(
-  algorithm a: a,
+  algorithm a: DeriveAlgorithm,
   base_key k: CryptoKey,
   derived_key_algorithm dka: KeyAlgorithm,
   extractable e: Bool,

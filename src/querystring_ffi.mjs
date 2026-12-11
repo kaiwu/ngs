@@ -1,4 +1,5 @@
 import qs from 'querystring';
+import { MaxKeys, ParseOptions, StringifyOptions } from './njs/querystring.mjs';
 
 export function decode(s) {
   return qs.parse(s);
@@ -13,11 +14,16 @@ export function escape(s) {
 }
 
 export function parse(s, sep, eq, o) {
-  return o ? qs.parse(s, sep, eq, o) : qs.parse(s, sep, eq);
+  if (o instanceof MaxKeys) o = { maxKeys: o.max_keys };
+  if (o instanceof ParseOptions) {
+    o = { decodeURIComponent: o.decode_uri_component, maxKeys: o.max_keys };
+  }
+  return qs.parse(s, sep, eq, o);
 }
 
 export function stringify(o, sep, eq, opt) {
-  return opt ? qs.stringify(o, sep, eq, opt) : qs.stringify(o, sep, eq);
+  if (opt instanceof StringifyOptions) opt = { encodeURIComponent: opt.encode_uri_component };
+  return qs.stringify(o, sep, eq, opt);
 }
 
 export function unescape(s) {

@@ -3,6 +3,7 @@ import njs/buffer.{type Buffer}
 pub type Constants
 
 pub type ZlibOptions {
+  Dictionary(dictionary: Buffer)
   ZlibOptions(
     chunk_size: Int,
     dictionary: Buffer,
@@ -22,8 +23,14 @@ pub fn deflate_sync(data: a, options: o) -> Buffer
 @external(javascript, "../zlib_ffi.mjs", "inflate_raw_sync")
 pub fn inflate_raw_sync(data: a) -> Buffer
 
+@external(javascript, "../zlib_ffi.mjs", "inflate_raw_sync")
+pub fn inflate_raw_sync_with_options(data: a, options: ZlibOptions) -> Buffer
+
 @external(javascript, "../zlib_ffi.mjs", "inflate_sync")
 pub fn inflate_sync(data: a) -> Buffer
+
+@external(javascript, "../zlib_ffi.mjs", "inflate_sync")
+pub fn inflate_sync_with_options(data: a, options: ZlibOptions) -> Buffer
 
 @external(javascript, "../zlib_ffi.mjs", "constants")
 pub fn constants() -> Constants

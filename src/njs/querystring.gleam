@@ -1,6 +1,8 @@
 import gleam/json.{type Json}
 
 pub type ParseOptions {
+  /// A positive limit counts query segments. Zero and negative values parse all.
+  MaxKeys(max_keys: Int)
   ParseOptions(decode_uri_component: fn(String) -> String, max_keys: Int)
 }
 

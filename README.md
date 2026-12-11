@@ -158,7 +158,7 @@ http.subrequest(request, "/api", options)
 
 **Key types:**
 - `HTTPRequest` - Incoming HTTP request
-- `HTTPResponse` - HTTP response (alias of HTTPRequest)
+- `HTTPResponse` - Completed subrequest reply returned by `http.subrequest`
 - `HTTPHandler` - Handler function type
 
 ### Stream Module (`njs/stream`)
@@ -266,6 +266,38 @@ use result <- promise.await(fs.file_handle_read(handle, buf, 0, 1024, None))
 - **`njs/shared_dict`** - Shared memory dictionaries
 
 See [hexdocs.pm/ngs](https://hexdocs.pm/ngs/) for complete API documentation.
+
+### Migrating bindings to njs 1.0.3
+
+- Match `Ok(value)` or `Error(Nil)` when calling `headers.get`,
+  `shared_dict.get`, `shared_dict.pop`, or `http.parent`. An empty header is
+  `Ok("")`. A stored empty string is `Ok(ItemString(""))`.
+- Read a subrequest reply's status, response body, headers, variables and parent
+  while its executing request is alive. Call `read_request_*` and
+  `set_return_value` on the executing `HTTPRequest`. The header and raw-variable
+  views are native JS objects. Use `get_header_in`, `get_raw_headers_out` or
+  `get_raw_variable` for typed access.
+- `shared_dict.items` returns an array of `#(String, DictItem)` pairs.
+  `set_default` uses the zone's timeout. Use `incr_number` on fractional counters.
+- `crypto.generate_key` resolves to `SecretKey(key)` or `KeyPair(pair)`.
+  `crypto.export_key` resolves to `KeyData(jwk)` or `KeyArrayData(bytes)`.
+  Pass the JWK to `import_jwk` and bytes to `import_key`. `crypto_key_algorithm`
+  returns a `KeyAlgorithm`. Use `Hkdf`, `Pbkdf2` or `KeyAgreement` with the
+  derivation functions. AES-GCM now authenticates `additional_data` and uses
+  `tag_length` in bits. Ciphertext produced by an older binding used empty AAD
+  and a 128-bit tag even when the caller supplied other values.
+- `http.args` parses the full query. `querystring.decode` and
+  `ngx.parse_query_string` use the native default of 1,000 segments. Use
+  `querystring.parse(query, "&", "=", querystring.MaxKeys(0))` to parse them all.
+  Percent-encode decoded values when forwarding arguments in a subrequest or redirect.
+- Use `text_decoder.flush` to finish a stream and `TextDecoderBomOptions` to
+  control BOM handling. Use `send_upstream_default` or `send_downstream_default`
+  for deferred stream writes with native defaults.
+- The existing integer file modes still work. The `_octal` open and mkdir
+  functions and `WriteFileOctalOption` also accept strings such as `"600"`.
+  `file_handle_write` returns `FileWriteResult(bytes_written, buffer)`.
+  For zlib streams with a preset dictionary, pass `zlib.Dictionary(buffer)`
+  to `inflate_sync_with_options` or `inflate_raw_sync_with_options`.
 
 ### XML bindings on njs 1.0.2
 
@@ -383,11 +415,13 @@ gleam test
 bun test tests/misc_crypto
 ```
 
-The njs 1.0.2 regression suite bundles the compiled Gleam bindings and runs XML,
-Buffer length, fetch framing, body limit, and keepalive checks in QuickJS:
+The release suites bundle the compiled Gleam bindings and run them in nginx
+with QuickJS. Rebuild nginx after updating the submodules so the tests exercise
+the pinned runtime.
 
 ```bash
-bun test tests/njs_1_0_2
+make -f nginx.makefile nginx
+bun test tests/njs_1_0_2 tests/njs_1_0_3
 ```
 
 ### Test infrastructure

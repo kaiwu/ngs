@@ -172,6 +172,7 @@ function canonicalization() {
         serialize: text(xml.serialize(doc, omit)),
         string: xml.serialize_to_string(doc, omit),
         exclusive: text(xml.exclusive_c14n(doc, undefined, true, '')),
+        excluding_with_comments: text(xml.exclusive_c14n(doc, omit, true, '')),
         exclusive_excluding: text(xml.exclusive_c14n(doc, omit, false, '')),
         malformed: exception(() => xml.parse('<r>')),
         oversize_alloc: exception(() => buffer.alloc(2 ** 32 + 16)),

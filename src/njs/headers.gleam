@@ -18,7 +18,7 @@ pub fn append(headers: Headers, name: String, value: String) -> Nil
 pub fn delete(headers: Headers, name: String) -> Nil
 
 @external(javascript, "../ngx_ffi.mjs", "headers_get")
-pub fn get(headers: Headers, name: String) -> String
+pub fn get(headers: Headers, name: String) -> Result(String, Nil)
 
 @external(javascript, "../ngx_ffi.mjs", "headers_get_all")
 pub fn get_all(headers: Headers, name: String) -> Array(String)

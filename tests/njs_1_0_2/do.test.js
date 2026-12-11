@@ -138,6 +138,7 @@ describe('njs 1.0.2 bindings in QuickJS', () => {
         for (const key of ['c14n', 'serialize', 'string'])
             expect(result[key]).toBe('<r><keep a="1" b="2"></keep></r>');
         expect(result.exclusive).toBe('<r><!--comment--><keep a="1" b="2"></keep><omit></omit></r>');
+        expect(result.excluding_with_comments).toBe('<r><!--comment--><keep a="1" b="2"></keep></r>');
         expect(result.exclusive_excluding).toBe('<r><keep a="1" b="2"></keep></r>');
         expect(result.malformed?.message).toContain('failed to parse XML');
         expect(result.oversize_alloc?.name).toBe('RangeError');

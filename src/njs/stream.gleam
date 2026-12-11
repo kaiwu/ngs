@@ -58,8 +58,12 @@ pub fn on(
 @external(javascript, "../stream_ffi.mjs", "remote_address")
 pub fn remote_address(session: StreamSession) -> String
 
+/// Send synchronously in the filter callback. For deferred sends choose a direction.
 @external(javascript, "../stream_ffi.mjs", "send")
 pub fn send(session s: StreamSession, data d: a, option o: SendOption) -> Nil
+
+@external(javascript, "../stream_ffi.mjs", "send_downstream")
+pub fn send_downstream_default(session s: StreamSession, data d: a) -> Nil
 
 @external(javascript, "../stream_ffi.mjs", "send_downstream")
 pub fn send_downstream(
@@ -67,6 +71,9 @@ pub fn send_downstream(
   data d: a,
   option o: SendOption,
 ) -> Nil
+
+@external(javascript, "../stream_ffi.mjs", "send_upstream")
+pub fn send_upstream_default(session s: StreamSession, data d: a) -> Nil
 
 @external(javascript, "../stream_ffi.mjs", "send_upstream")
 pub fn send_upstream(

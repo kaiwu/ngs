@@ -18,20 +18,7 @@ pub fn shared_memory_error_name() -> String
 pub fn shared_memory_error_message() -> String
 
 @external(javascript, "../shared_dict_ffi.mjs", "add")
-fn do_add(dict: SharedDict, key: String, value: a, timeout: Int) -> Bool
-
-pub fn add(
-  dict: SharedDict,
-  key: String,
-  value: DictItem,
-  timeout: Int,
-) -> Bool {
-  case value {
-    ItemString(s) -> do_add(dict, key, s, timeout)
-    ItemNumber(n) -> do_add(dict, key, n, timeout)
-    ItemInt(i) -> do_add(dict, key, i, timeout)
-  }
-}
+pub fn add(dict: SharedDict, key: String, value: DictItem, timeout: Int) -> Bool
 
 @external(javascript, "../shared_dict_ffi.mjs", "capacity")
 pub fn capacity(dict: SharedDict) -> Int
@@ -46,7 +33,7 @@ pub fn delete(dict: SharedDict, key: String) -> Bool
 pub fn free_space(dict: SharedDict) -> Int
 
 @external(javascript, "../shared_dict_ffi.mjs", "get")
-pub fn get(dict: SharedDict, key: String) -> DictItem
+pub fn get(dict: SharedDict, key: String) -> Result(DictItem, Nil)
 
 @external(javascript, "../shared_dict_ffi.mjs", "has")
 pub fn has(dict: SharedDict, key: String) -> Bool
@@ -60,8 +47,19 @@ pub fn incr(
   timeout: Int,
 ) -> Int
 
+/// Increment a number zone that can contain fractional values. A zero timeout
+/// uses the native default, as in `incr`.
+@external(javascript, "../shared_dict_ffi.mjs", "incr")
+pub fn incr_number(
+  dict: SharedDict,
+  key: String,
+  delta: Float,
+  init: Float,
+  timeout: Int,
+) -> Float
+
 @external(javascript, "../shared_dict_ffi.mjs", "items")
-pub fn items(dict: SharedDict, max_count: Int) -> Array(DictItem)
+pub fn items(dict: SharedDict, max_count: Int) -> Array(#(String, DictItem))
 
 @external(javascript, "../shared_dict_ffi.mjs", "keys")
 pub fn keys(dict: SharedDict, max_count: Int) -> Array(String)
@@ -76,20 +74,16 @@ pub fn pop(dict: SharedDict, key: String) -> Result(DictItem, Nil)
 pub fn replace(dict: SharedDict, key: String, value: DictItem) -> Bool
 
 @external(javascript, "../shared_dict_ffi.mjs", "set")
-fn do_set(dict: SharedDict, key: String, value: a, timeout: Int) -> SharedDict
-
 pub fn set(
   dict: SharedDict,
   key: String,
   value: DictItem,
   timeout: Int,
-) -> SharedDict {
-  case value {
-    ItemString(s) -> do_set(dict, key, s, timeout)
-    ItemNumber(n) -> do_set(dict, key, n, timeout)
-    ItemInt(i) -> do_set(dict, key, i, timeout)
-  }
-}
+) -> SharedDict
+
+/// Use the zone's configured expiration, including zones without a timeout.
+@external(javascript, "../shared_dict_ffi.mjs", "set")
+pub fn set_default(dict: SharedDict, key: String, value: DictItem) -> SharedDict
 
 @external(javascript, "../shared_dict_ffi.mjs", "size")
 pub fn size(dict: SharedDict) -> Int

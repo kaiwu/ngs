@@ -1,6 +1,6 @@
 import { default as Fs } from 'fs';
 import { Ok, Error } from "./gleam.mjs"
-import { FileReadResult } from "./njs/fs.mjs"
+import { FileReadResult, FileWriteResult, WriteFileOctalOption } from "./njs/fs.mjs"
 
 export function constants() {
     return Fs.constants;
@@ -42,24 +42,24 @@ export function access_async(p, m) {
     })
 }
 
-export function append_file_sync(fn, d, o) {
-    Fs.appendFileSync(fn, d, o);
+function writeOptions(o) {
+    return o instanceof WriteFileOctalOption ? { mode: o.octal_mode, flag: o.flag } : o;
 }
 
-export function append_file_async(fn, d, o) {
-    return new Promise(resolve => {
-        Fs.promises.appendFile(fn, d, o).then(() => resolve(undefined))
-    })
+export function append_file_sync(fn, d, o) {
+    Fs.appendFileSync(fn, d, writeOptions(o));
+}
+
+export async function append_file_async(fn, d, o) {
+    return Fs.promises.appendFile(fn, d, writeOptions(o));
 }
 
 export function close_sync(fd) {
     Fs.closeSync(fd);
 }
 
-export function close_async(fd) {
-    return new Promise(resolve => {
-        Fs.promises.close(fd).then(() => resolve(undefined))
-    })
+export async function close_async(fd) {
+    return close_sync(fd);
 }
 
 export function exists_sync(p) {
@@ -102,20 +102,16 @@ export function mkdir_sync(p, o) {
     Fs.mkdirSync(p, o);
 }
 
-export function mkdir_async(p, o) {
-    return new Promise(resolve => {
-        Fs.promises.mkdir(p, o).then(() => resolve(undefined))
-    })
+export async function mkdir_async(p, o) {
+    return Fs.promises.mkdir(p, o);
 }
 
 export function open_sync(p, f, m) {
     return Fs.openSync(p, f, m);
 }
 
-export function open_async(p, f, m) {
-    return new Promise(resolve => {
-        Fs.promises.open(p, f, m).then((f) => resolve(f))
-    })
+export async function open_async(p, f, m) {
+    return Fs.promises.open(p, f, m);
 }
 
 export function read_dir_sync(p, e) {
@@ -125,23 +121,16 @@ export function read_dir_sync(p, e) {
     })
 }
 
-export function read_dir_async(p, e) {
-    return new Promise(resolve => {
-        Fs.promises.readdir(p, {
-            encoding: e,
-            withFileTypes: true
-        }).then((a) => resolve(a))
-    })
+export async function read_dir_async(path, encoding) {
+    return Fs.promises.readdir(path, { encoding, withFileTypes: true });
 }
 
 export function read_file_sync(fn, o) {
     return Fs.readFileSync(fn, o)
 }
 
-export function read_file_async(fn, o) {
-    return new Promise(resolve => {
-        Fs.promises.readFile(fn, o).then((a) => resolve(a))
-    })
+export async function read_file_async(fn, o) {
+    return Fs.promises.readFile(fn, o);
 }
 
 export function read_link_sync(p, e) {
@@ -161,12 +150,8 @@ export function read_sync(fd, l, p) {
     return new FileReadResult(i, b)
 }
 
-export function read_async(fd, l, p) {
-    return new Promise(resolve => {
-        const length = l > 1024 ? l : 1024;
-        const b = Buffer.alloc(length)
-        Fs.promises.read(fd, b, 0, l, p).then((i) => resolve(new FileReadResult(i, b)))
-    })
+export async function read_async(fd, length, position) {
+    return read_sync(fd, length, position);
 }
 
 export function real_path_sync(p, e) {
@@ -237,29 +222,23 @@ export function unlink_async(p) {
 }
 
 export function write_file_sync(fn, d, o) {
-    Fs.writeFileSync(fn, d, o);
+    Fs.writeFileSync(fn, d, writeOptions(o));
 }
 
-export function write_file_async(fn, d, o) {
-    return new Promise(resolve => {
-        Fs.promises.writeFile(fn, d, o).then(() => resolve(undefined))
-    })
+export async function write_file_async(fn, d, o) {
+    return Fs.promises.writeFile(fn, d, writeOptions(o));
 }
 
 export function write_sync(fd, b, o, l, p) {
     return Fs.writeSync(fd, b, o, l, p);
 }
 
-export function write_async(fd, b, o, l, p) {
-    return new Promise(resolve => {
-        Fs.promises.write(fd, b, o, l, p).then((i) => resolve(i));
-    })
+export async function write_async(fd, buffer, offset, length, position) {
+    return write_sync(fd, buffer, offset, length, position);
 }
 
-export function file_handle_close(h) {
-    return new Promise(resolve => {
-        h.close().then(() => resolve(undefined))
-    })
+export async function file_handle_close(handle) {
+    return handle.close();
 }
 
 export function file_handle_fd(h) {
@@ -270,12 +249,10 @@ export function file_handle_value_of(h) {
     return h.valueOf();
 }
 
-export function file_handle_read(h, l, p) {
-    return new Promise(resolve => {
-        const length = l > 1024 ? l : 1024;
-        const b = Buffer.alloc(length)
-        h.read(b, 0, l, p).then((i) => resolve(new FileReadResult(i, b)))
-    })
+export async function file_handle_read(handle, length, position) {
+    const buffer = Buffer.alloc(Math.max(1024, length));
+    const result = await handle.read(buffer, 0, length, position);
+    return new FileReadResult(result.bytesRead, result.buffer);
 }
 
 export function file_handle_stat(h) {
@@ -284,10 +261,9 @@ export function file_handle_stat(h) {
     })
 }
 
-export function file_handle_write(h, b, o, l, p) {
-    return new Promise(resolve => {
-        h.write(b, o, l, p).then((i, b0) => resolve(new FileReadResult(i, b0)))
-    })
+export async function file_handle_write(handle, buffer, offset, length, position) {
+    const result = await handle.write(buffer, offset, length, position);
+    return new FileWriteResult(result.bytesWritten, result.buffer);
 }
 
 export function dirent_is_block_device(d) {

@@ -1,19 +1,28 @@
 import {default as zl} from 'zlib';
+import { ZlibOptions } from './njs/zlib.mjs';
+
+function options(o) {
+  if (!(o instanceof ZlibOptions)) return o;
+  return {
+    chunkSize: o.chunk_size, dictionary: o.dictionary, level: o.level,
+    memLevel: o.mem_level, strategy: o.strategy, windowBits: o.window_bits,
+  };
+}
 
 export function deflate_raw_sync(d, o) {
-  return o ? zl.deflateRawSync(d, o) : zl.deflateRawSync(d);
+  return o ? zl.deflateRawSync(d, options(o)) : zl.deflateRawSync(d);
 }
 
 export function deflate_sync(d, o) {
-  return o ? zl.deflateSync(d, o) : zl.deflateSync(d);
+  return o ? zl.deflateSync(d, options(o)) : zl.deflateSync(d);
 }
 
-export function inflate_raw_sync(d) {
-  return zl.inflateRawSync(d);
+export function inflate_raw_sync(d, o) {
+  return o ? zl.inflateRawSync(d, options(o)) : zl.inflateRawSync(d);
 }
 
-export function inflate_sync(d) {
-  return zl.inflateSync(d);
+export function inflate_sync(d, o) {
+  return o ? zl.inflateSync(d, options(o)) : zl.inflateSync(d);
 }
 
 export function constants() {

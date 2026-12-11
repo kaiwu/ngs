@@ -93,7 +93,8 @@ export function http_method(r) {
 }
 
 export function http_parent(r) {
-  return r.parent;
+  const parent = r.parent;
+  return parent === undefined ? new Error(undefined) : new Ok(parent);
 }
 
 export function http_remote_address(r) {
